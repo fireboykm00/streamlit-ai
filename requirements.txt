@@ -1,0 +1,12 @@
+# Legacy pip fallback only. Canonical dependencies live in pyproject.toml and
+# uv.lock; use `uv sync` and `uv run ...` (see SETUP.md).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0+cpu ; sys_platform != "darwin"
+torchvision==0.23.0+cpu ; sys_platform != "darwin"
+torch==2.8.0 ; sys_platform == "darwin"
+torchvision==0.23.0 ; sys_platform == "darwin"
+streamlit==1.51.0
+numpy==2.2.6
+pandas==2.2.3
+pillow==11.3.0
+matplotlib==3.10.7
