@@ -1,11 +1,17 @@
 """One local Streamlit session per browser tab."""
+import csv
+from time import time
+
+from PIL import Image
 import pandas as pd
 import streamlit as st
+
 import model as m
+from job import job
 
 st.set_page_config(page_title="Retinal Intelligence", page_icon=":material/visibility:",
                    layout="wide", initial_sidebar_state="expanded")
-VIEWS = ["Dashboard", "Retinal Analysis", "Explainable AI", "Model Evaluation"]
+VIEWS = ["Dashboard", "Retinal Analysis", "Explainable AI", "Model Evaluation", "Train Model"]
 s = st.session_state
 s.setdefault("revision", 0)
 
@@ -55,8 +61,8 @@ def upload(key):
 
 
 def train_hint():
-    st.write("Prepare data/labels.csv and run this in the project folder.")
-    st.code("uv run python train.py", language="bash")
+    st.write("Train a model with synthetic images or your local dataset.")
+    st.button("Open Train Model", on_click=navigate, args=("Train Model",))
 
 
 def go():
@@ -171,6 +177,141 @@ def evaluation():
                           columns=["Predicted negative", "Predicted positive"]))
 
 
+@st.fragment(run_every="1s")
+def sidebar_job():
+    state = job.snapshot()
+    phase = state["phase"]
+    if state["running"]:
+        label = "Generating data" if phase == "generating" else "Training · epoch"
+        st.caption(f"{label} {state['current']} / {state['total']}")
+    elif phase in ("done", "error"):
+        token = (state["job_id"], phase)
+        if s.get("handled_job") != token:
+            s.handled_job = token
+            st.rerun()
+        if state["error"]:
+            st.error(state["error"])
+
+
+@st.fragment(run_every="1s")
+def progress_panel():
+    state = job.snapshot()
+    if state["running"]:
+        st.progress(min(1., state["current"] / max(1, state["total"])), text=state["message"])
+        minutes, seconds = divmod(int(time() - state["started_at"]), 60)
+        st.caption(f"{minutes}m {seconds:02d}s elapsed · You can use other views while this runs.")
+    elif state["error"]:
+        st.error(state["error"])
+    elif state["phase"] == "done":
+        st.success(state["message"])
+        with st.container(horizontal=True):
+            if st.button("Open Dashboard", on_click=navigate, args=("Dashboard",)):
+                st.rerun()
+            if st.button("Analyze an image", on_click=navigate, args=("Retinal Analysis",)):
+                st.rerun()
+    else:
+        st.caption("No job running.")
+    if state["log"]:
+        with st.expander("Recent activity"):
+            st.code("\n".join(state["log"][-10:]), language=None)
+
+
+def preview(data, demo):
+    counts = dict.fromkeys(m.LABELS, 0)
+    patients, samples = set(), []
+    total = 0
+    try:
+        with (data / "labels.csv").open(encoding="utf-8-sig", newline="") as file:
+            for total, row in enumerate(csv.DictReader(file), 1):
+                patients.add(row["patient_id"])
+                for key in counts:
+                    counts[key] += (row[key] or "").strip() == "1"
+                if total <= 8:
+                    samples.append(row)
+    except (OSError, ValueError, KeyError, csv.Error):
+        st.warning("Could not read labels.csv. Check the file against data/labels.example.csv.")
+        return
+    source = "Synthetic demo" if demo else "Local data"
+    st.write(f"**{source}** · {total:,} images · {len(patients):,} patients")
+    st.caption("   ·   ".join(f"{name} {n:,}" for name, n in zip(m.NAMES, counts.values())))
+    if not samples:
+        st.warning("Add labeled images to data/labels.csv before training.")
+        return
+    with st.expander("Preview images"):
+        columns = st.columns(4)
+        for i, row in enumerate(samples):
+            path = data / (row.get("image") or "")
+            labels = ", ".join(name for k, name in zip(m.LABELS, m.NAMES)
+                               if (row[k] or "").strip() == "1")
+            try:
+                if not path.resolve().is_relative_to(data.resolve()):
+                    raise ValueError
+                with Image.open(path) as image:
+                    image.thumbnail((220, 220))
+                    columns[i % 4].image(image, caption=f"{path.name} · {labels}")
+            except (OSError, ValueError, RuntimeError, Image.DecompressionBombError):
+                columns[i % 4].caption("Preview unavailable")
+
+
+def start_job(kind, **options):
+    if not job.start(kind, **options):
+        st.warning("A job is already running.")
+
+
+def train_model():
+    data = m.ROOT / "data"
+    demo = (data / "DEMO_DATA.txt").exists()
+    exists = (data / "labels.csv").exists()
+    state = job.snapshot()
+    busy = state["running"]
+    demo_name = "Synthetic demo (software test only)"
+    if state["phase"] != "idle":
+        with st.container(border=True):
+            progress_panel()
+    st.subheader("Dataset")
+    if state["phase"] == "generating":
+        st.write("Synthetic demo · 120 images · 60 patients")
+    elif exists:
+        preview(data, demo)
+    else:
+        st.info("No dataset yet. Generate the synthetic demo dataset to begin.")
+
+    st.subheader("Training")
+    st.caption("The current model stays active until training succeeds and replaces "
+               "models/retina.pt and reports/metrics.json.")
+    if exists:
+        left, right = st.columns([3, 1])
+        name = left.text_input("Dataset name", demo_name if demo else "Local retinal dataset",
+                               disabled=busy)
+        epochs = right.number_input("Epochs", 1, 200, 80 if demo else 4, disabled=busy,
+                                    help="Each epoch is one pass through the training images.")
+        st.button("Start training", type="primary", disabled=busy or not name.strip(),
+                  on_click=start_job, args=("train",), kwargs=dict(epochs=epochs, dataset=name))
+    else:
+        st.caption("The demo uses 120 synthetic images and trains for 80 epochs.")
+    images = data / "images"
+    replace = exists or (images.is_dir() and any(images.iterdir()))
+    confirmed = False
+    if replace:
+        with st.expander("Replace dataset", expanded=not exists):
+            st.write("This deletes data/images and data/labels.csv. Back up any files you need first.")
+            label = "Replace existing data" if demo else "Delete my current dataset and replace it with demo data"
+            confirmed = st.checkbox(label, key=f"replace_{state['job_id']}", disabled=busy)
+            if exists:
+                st.button("Regenerate demo data", disabled=busy or not confirmed,
+                          on_click=start_job, args=("generate",), kwargs=dict(force=True))
+    if not exists:
+        with st.container(horizontal=True):
+            disabled = busy or (replace and not confirmed)
+            st.button("Generate demo data & train", type="primary", disabled=disabled,
+                      on_click=start_job, args=("generate+train",),
+                      kwargs=dict(dataset=demo_name, force=confirmed))
+            st.button("Generate demo data only", disabled=disabled, on_click=start_job,
+                      args=("generate",), kwargs=dict(force=confirmed))
+    if state["phase"] == "idle":
+        progress_panel()
+
+
 net, meta, identity, model_status = assets()
 if s.get("identity") != identity:
     s.pop("scores", None)
@@ -180,9 +321,12 @@ with st.sidebar:
     st.markdown("### :material/visibility: Retinal Intelligence")
     st.caption("LOCAL DEMO   /   CPU")
     view = st.radio("Workspace", VIEWS, key="view")
+    sidebar_job()
     st.divider()
     st.caption("MobileNetV2  ·  Grad-CAM")
     st.caption("Images stay in this session. Reset to clear the current image.")
 st.title(view)
 st.caption("Academic demonstration only. Not for clinical diagnosis.")
-[dashboard, analysis, explain, evaluation][VIEWS.index(view)]()
+pages = {"Dashboard": dashboard, "Retinal Analysis": analysis, "Explainable AI": explain,
+         "Model Evaluation": evaluation, "Train Model": train_model}
+pages[view]()

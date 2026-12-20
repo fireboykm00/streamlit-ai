@@ -194,16 +194,12 @@ def assign_conditions(ids, rng):
     return assignment
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--force", action="store_true",
-                        help="replace an existing data/labels.csv and data/images/")
-    args = parser.parse_args()
-    images = DATA / "images"
-    labels = DATA / "labels.csv"
-    if not args.force and (labels.exists() or (images.exists() and any(images.iterdir()))):
-        raise SystemExit("data/ already has labels or images; move them away or pass --force.")
-    if args.force:
+def generate(force=False, progress=None, data_dir=DATA):
+    images = data_dir / "images"
+    labels = data_dir / "labels.csv"
+    if not force and (labels.exists() or (images.exists() and any(images.iterdir()))):
+        raise ValueError("data/ already has labels or images; move them away or pass --force.")
+    if force:
         shutil.rmtree(images, ignore_errors=True)
         labels.unlink(missing_ok=True)
     images.mkdir(parents=True, exist_ok=True)
@@ -219,8 +215,10 @@ def main():
         for eye in ("left", "right"):
             image = make_image(random.Random(rng.getrandbits(64)), conditions, eye)
             name = f"images/{pid}_{eye}.jpg"
-            image.save(DATA / name, "JPEG", quality=90)
+            image.save(data_dir / name, "JPEG", quality=90)
             rows.append((name, pid, vec))
+            if progress:
+                progress(len(rows), 2 * len(ids))
 
     with labels.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
@@ -228,10 +226,22 @@ def main():
         for name, pid, vec in rows:
             writer.writerow([name, pid, *vec])
 
-    (DATA / "DEMO_DATA.txt").write_text(
+    (data_dir / "DEMO_DATA.txt").write_text(
         "Synthetic images drawn by samples/make_demo_data.py.\n"
         "No photograph or patient data. Software demonstration only.\n", encoding="utf-8")
-    print(f"Wrote {len(rows)} images for {len(ids)} patients to {DATA}")
+    return len(rows), len(ids)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--force", action="store_true",
+                        help="replace an existing data/labels.csv and data/images/")
+    args = parser.parse_args()
+    try:
+        images, patients = generate(force=args.force)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    print(f"Wrote {images} images for {patients} patients to {DATA}")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 from io import BytesIO
 from pathlib import Path
 import socket
+from threading import Event
+from time import time
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -13,10 +15,13 @@ import torch
 
 import model as m
 import train
+from job import job
+from samples.make_demo_data import generate
 
 
 class Demo(unittest.TestCase):
     def setUp(self):
+        job.reset()
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -32,6 +37,7 @@ class Demo(unittest.TestCase):
             0, 256, (170, 310, 3), dtype=np.uint8))
 
     def tearDown(self):
+        job.reset()
         self.connect.assert_not_called()
 
     def app(self):
@@ -55,6 +61,95 @@ class Demo(unittest.TestCase):
         a.button[2].click().run()
         self.assertFalse(a.get("imgs"))
         self.assertNotIn("photo", a.session_state)
+
+    def test_job_lifecycle(self):
+        release = Event()
+        started = Event()
+
+        def fake(epochs, dataset, progress):
+            progress(1, epochs, .25)
+            started.set()
+            release.wait(10)
+            progress(2, epochs, .125)
+
+        with patch.object(train, "run", fake):
+            self.assertTrue(job.start("train", epochs=2, dataset="test"))
+            try:
+                self.assertTrue(started.wait(5))
+                state = job.snapshot()
+                self.assertTrue(state["running"])
+                self.assertEqual(state["current"], 1)
+                self.assertFalse(job.start("generate"))
+                state["log"].clear()
+                self.assertIn("0.25000", job.snapshot()["log"][-1])
+            finally:
+                release.set()
+                job.thread.join(5)
+        state = job.snapshot()
+        self.assertEqual((state["phase"], state["current"]), ("done", 2))
+        self.assertFalse(state["running"])
+
+    def test_failed_checkpoint_publish(self):
+        self.report.parent.mkdir()
+        self.weights.parent.mkdir()
+        self.weights.write_bytes(b"existing model")
+        self.report.write_bytes(b"existing report")
+        output = self.report.with_suffix(".tmp")
+        output.write_bytes(b"new report")
+        with self.assertRaises(FileNotFoundError):
+            train.publish(self.root / "missing.pt", output)
+        self.assertEqual(self.weights.read_bytes(), b"existing model")
+        self.assertEqual(self.report.read_bytes(), b"existing report")
+
+    def test_job_error(self):
+        with patch.object(train, "run", side_effect=[ValueError("Bad labels"), None]):
+            self.assertTrue(job.start("train"))
+            job.thread.join(5)
+            state = job.snapshot()
+            self.assertEqual(state["phase"], "error")
+            self.assertEqual(state["error"], "Bad labels")
+            self.assertFalse(state["running"])
+            self.assertTrue(job.start("train"))
+            job.thread.join(5)
+            self.assertEqual(job.snapshot()["phase"], "done")
+
+    def test_generator(self):
+        events = []
+        count, patients = generate(True, lambda *args: events.append(args), self.root)
+        self.assertEqual((count, patients), (120, 60))
+        self.assertEqual(events, [(i, count) for i in range(1, count + 1)])
+        self.assertEqual(len(list((self.root / "images").glob("*.jpg"))), count)
+        self.assertEqual(len((self.root / "labels.csv").read_text().splitlines()), count + 1)
+        self.assertTrue((self.root / "DEMO_DATA.txt").exists())
+        with self.assertRaises(ValueError):
+            generate(data_dir=self.root)
+
+    def test_training_page(self):
+        a = self.app()
+        a.button[-1].click().run()
+        self.assertEqual(a.title[0].value, "Train Model")
+        self.assertEqual(len(a.button), 2)
+        images = self.root / "data/images"
+        images.mkdir(parents=True)
+        self.photo.save(images / "sample.png")
+        a.run()
+        self.assertTrue(all(b.disabled for b in a.button))
+        a.checkbox[0].check().run()
+        self.assertTrue(all(not b.disabled for b in a.button))
+        state = dict(job.snapshot(), job_id=1, phase="training", running=True,
+                     current=2, total=4, started_at=time(), message="Epoch 2")
+        with patch.object(job, "snapshot", return_value=state):
+            for view in a.radio[0].options:
+                a.radio[0].set_value(view).run()
+                self.assertFalse(a.exception)
+                self.assertTrue(any("2 / 4" in c.value for c in a.sidebar.caption))
+            self.assertTrue(all(b.disabled for b in a.button))
+            state.update(phase="done", running=False, message="Saved")
+            a.run()
+            self.assertFalse(a.exception)
+            self.assertEqual(a.success[0].value, "Saved")
+            self.assertIn("Open Dashboard", [b.label for b in a.button])
+            self.assertIn("Analyze an image", [b.label for b in a.button])
 
     def test_decode(self):
         for fmt in ["PNG", "JPEG"]:
@@ -147,7 +242,11 @@ class Demo(unittest.TestCase):
                 Image.new("RGB", (50, 50), (i*20, 40, 60)).save(data / f"{i}.png")
                 print(f"{i}.png,P{i}," + ",".join(str(int(j == i%4)) for j in range(4)), file=csv)
         with patch.object(train, "network", side_effect=lambda weights: m.network()):
-            train.run(1, "Temporary test")
+            events = []
+            train.run(1, "Temporary test", lambda *args: events.append(args))
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0][:2], (1, 1))
+        self.assertIsInstance(events[0][2], float)
         raw = self.weights.read_bytes()
         _, meta = m.load_model(raw)
         self.assertIsNone(m.read_report(self.report, meta, "other")[0])

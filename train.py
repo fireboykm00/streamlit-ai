@@ -1,4 +1,4 @@
-"""Optional transfer learning. Run separately from Streamlit."""
+"""Transfer learning for the CLI and the local training worker."""
 import argparse
 from pathlib import Path
 import csv
@@ -80,7 +80,22 @@ class Photos(Dataset):
         return preprocess(self.augment(image) if self.augment else image), torch.tensor(labels).float()
 
 
-def run(epochs, dataset):
+def publish(temp, output):
+    """Commit the checkpoint last and restore the old report if the rename fails."""
+    previous = REPORT.read_bytes() if REPORT.exists() else None
+    output.replace(REPORT)
+    try:
+        temp.replace(CHECKPOINT)
+    except OSError:
+        if previous is None:
+            REPORT.unlink()
+        else:
+            output.write_bytes(previous)
+            output.replace(REPORT)
+        raise
+
+
+def run(epochs, dataset, progress=None):
     if epochs < 1 or not dataset.strip():
         raise ValueError("Use a positive epoch count and a dataset name.")
     torch.manual_seed(SEED)
@@ -105,6 +120,8 @@ def run(epochs, dataset):
         with torch.no_grad():
             val = sum(loss_fn(net(x), y).item()*len(y) for x, y in loaders["validation"])
         val /= counts["validation"]
+        if progress:
+            progress(epoch + 1, epochs, val)
         print(f"Epoch {epoch+1}: validation loss {val:.5f}")
         if val < best:
             best, best_state = val, deepcopy(net.state_dict())
@@ -128,8 +145,7 @@ def run(epochs, dataset):
     result, message = read_report(output, meta, digest(raw))
     if not result:
         raise ValueError(message)
-    temp.replace(CHECKPOINT)
-    output.replace(REPORT)
+    publish(temp, output)
     print("Saved models/retina.pt and reports/metrics.json for run", meta["run_id"])
 
 
