@@ -61,7 +61,14 @@ Expected: `2.8.0+cpu 1.51.0` (no `+cpu` suffix on macOS).
 
 Do not activate `.venv` manually. Prefix commands with `uv run` (step 6).
 
-## 3. Unlock the app (synthetic demo, skip if artifacts came along)
+## 3. Prepare the synthetic demo
+
+For the simplest setup, go to step 4 and select **Train Model** in the sidebar.
+Choose **Generate demo data & train** if you have no dataset, or **Start training**
+if the synthetic images are already there. Skip training if Dashboard says **Ready**.
+See the [step-by-step user guide](README.md) for the complete workflow.
+
+If you prefer the command line, run these commands on a fresh checkout.
 
 ```sh
 uv run python samples/make_demo_data.py
@@ -69,7 +76,7 @@ uv run python train.py --dataset "Synthetic demo (software test only)" --epochs 
 ```
 
 This draws 120 synthetic fundus images for 60 patients, then trains the
-classifier head on CPU. Expect roughly 5–10 minutes. The first run downloads
+classifier head on CPU. The duration depends on CPU speed and system load. The first run downloads
 the MobileNetV2 backbone (~14 MB).
 
 Expected output ends with:
@@ -138,7 +145,7 @@ matrix dropdown. Exact match means all four decisions were correct.
 
 ### Reset / new session
 **Reset** clears the current photo and scores. Refreshing the browser starts a
-new session; images never leave memory and are not written to disk.
+new session. Uploaded photos stay in memory. Training data is stored on disk.
 
 ## 6. Day-to-day uv commands
 
@@ -146,7 +153,7 @@ new session; images never leave memory and are not written to disk.
 |---|---|
 | Run the app | `uv run streamlit run app.py` |
 | Run any Python script | `uv run python <script.py>` |
-| Generate demo data | `uv run python samples/make_demo_data.py --force` |
+| Generate demo data | `uv run python samples/make_demo_data.py` |
 | Train | `uv run python train.py --dataset "..." --epochs 80` |
 | Run tests | `uv run python -m unittest discover -s tests` |
 | Check Python version | `uv run python --version` |
@@ -167,7 +174,7 @@ workflow never needs it.
 | `bootstrap.ps1` blocked by policy | `powershell -ExecutionPolicy Bypass -File .\bootstrap.ps1` |
 | `uv sync` cannot download Python | Check internet, then `uv python install 3.11` and retry |
 | Wrong Python in `.venv` | `uv python pin 3.11`, then `uv sync --reinstall` |
-| `Missing models/retina.pt` | Run `uv run python train.py` from the project root |
+| `Missing models/retina.pt` | Open **Train Model** and follow the prompts |
 | `Invalid models/retina.pt` | File is corrupt or from another project; retrain |
 | Report rejected | `metrics.json` and `retina.pt` must come from the same run |
 | Port 8501 busy | Use the URL Streamlit prints (usually 8502) or `uv run streamlit run app.py --server.port 8502` |

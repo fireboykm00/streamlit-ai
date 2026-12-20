@@ -1,53 +1,62 @@
 # Retinal Intelligence
 
-**Academic demonstration only. Not for clinical diagnosis.**
+Explore a retinal image, inspect four model scores, and compare a Grad-CAM heatmap with the original. This local CPU app is an **academic demonstration only. Do not use it for diagnosis.**
 
-This student project takes inspiration from *Beyond One Dataset: Evaluating Explainable AI for Multi-Disease Retinal Diagnosis*. It uses one MobileNetV2 and standard Grad-CAM. The XDR-Net ensemble, Grad-CAM++, Patch-MIL, external validation and expert review are outside its scope. No paper results are claimed.
+**For the fastest demo**, use the demo ZIP. It includes synthetic images, a trained demo model and its matching report. A fresh Git checkout contains the code and the data generator. Both use the same setup command.
 
-## Start on your computer
+## 1. Install and open the app
 
-Extract the ZIP first. In the folder containing app.py, install uv once, then sync and run. No system Python is required: uv provisions Python 3.11 from `.python-version` and installs the exact versions in `uv.lock`. Installation needs internet access or a prepared package cache.
+1. Extract the ZIP or copy the project to your computer. Keep the hidden `.streamlit` folder.
+2. Open the folder containing `app.py`. On Windows, right-click inside the folder and choose **Open in Terminal**. On Linux or macOS, open a terminal in that folder.
+3. Connect to the internet and run the command for your system. The setup script installs uv if needed, prepares Python 3.11, installs the locked packages and starts Streamlit. Allow around 2 GB of free space. A CPU is enough.
 
-```sh
-# Linux / macOS
-curl -LsSf https://astral.sh/uv/install.sh | sh
-# Windows PowerShell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+| System | First launch | Later launches |
+| --- | --- | --- |
+| Windows PowerShell | `.\bootstrap.ps1` | Double-click `run.bat` |
+| Linux or macOS | `sh bootstrap.sh` | `sh run.sh` |
 
-uv sync
-uv run streamlit run app.py
-```
+4. Open the address printed in the terminal, usually [http://127.0.0.1:8501](http://127.0.0.1:8501). Keep the terminal open while using the app.
+5. Look at **Dashboard**. If **Model** says **Ready**, skip to [step 3](#3-analyze-a-sample-image). If it says **Missing**, follow step 2.
 
-Or run `./bootstrap.sh` (Linux/macOS) or `.\bootstrap.ps1` (Windows) to install uv, sync and launch in one command. See SETUP.md for the full walkthrough.
+If PowerShell blocks the script, see [setup and troubleshooting](SETUP.md). If you already have uv, you can also run `uv sync` followed by `uv run streamlit run app.py`.
 
-Open the local address printed in the terminal, usually http://127.0.0.1:8501. Keep the terminal open. Press Ctrl+C to stop. Later `sh run.sh` on Linux or run.bat on Windows runs the same `uv run streamlit run app.py`. Keep the hidden .streamlit folder with the code for local binding, disabled telemetry and the light theme.
+## 2. Prepare a model if needed
 
-## One-minute demo
+Choose **Train Model** in the sidebar. The page shows the available actions for your data.
 
-1. Check Dashboard for the model, sample and test report status.
-2. Click **Start analysis**, then **Use test pattern**. The geometric sample is generated locally for preview only. See samples/README.md. Click **Reset**.
-3. Upload a de-identified, permitted JPEG or PNG. The app keeps it in session memory. It checks readability, size and format but cannot verify image content.
-4. Without weights, show the disabled Analyze button and the guidance on both remaining views. With a trained model, click **Analyze**, then **Explain scores**. Switch classes and compare the heatmap with the resized original. A flat map has no usable signal.
-5. With a matching report, open **Model Evaluation** and change the confusion matrix label. Return to Retinal Analysis and reset.
+| What you see | What to do |
+| --- | --- |
+| No dataset yet | Click **Generate demo data & train** to draw 120 images and train for 80 epochs. |
+| You want a quick software check | Click **Generate demo data only**. After generation, set **Epochs** to **1** and click **Start training**. Expect different scores from the trained demo. |
+| A dataset is already present | Review the counts and **Preview images**. Check **Dataset name**, choose **Epochs** and click **Start training**. An epoch is one pass through the training images. |
+| A ready model but no sample images | Click **Generate demo data only**. This keeps the current model. |
 
-## Add real results
+The first training run needs internet to download MobileNetV2 weights unless cached. CPU training can take many minutes. Watch the sidebar or open **Recent activity** for details. You can change views and refresh the browser. **Stopping the server ends the job.**
 
-Copy a trusted **models/retina.pt** produced by this project's train.py into the project, creating the directory if needed. Refresh the page. No dataset is needed for inference. Add the same run's **reports/metrics.json** for evaluation. A run ID and checkpoint hash guard against stale reports. Only use artifacts from a trusted source. File validation cannot establish that training labels or reported results are genuine.
+The previous model remains available during training. A successful run replaces `models/retina.pt` and `reports/metrics.json`. Back up both if you need them. When the completion message appears, click **Open Dashboard** and check for **Ready** and **Matching report**.
 
-Each image is converted to RGB, resized to 224 × 224 and ImageNet-normalized. Each sigmoid score has an independent 0.50 cutoff. Disease selections suppress Normal. With no selected disease, Normal must still pass its own cutoff or the result is Inconclusive. Scores are uncalibrated and may total over 100%. Exact match requires all four decisions to be correct. Undefined ratios display as unavailable.
+**Replace dataset** deletes the current `data/images/` folder and `data/labels.csv` when you confirm and click **Regenerate demo data**. To train again on the same images, use **Start training**.
 
-## Synthetic demo data (no download)
+## 3. Analyze a sample image
 
-For a software-only demo, `samples/make_demo_data.py` draws 120 fundus-like images for 60 patients and writes `data/labels.csv`. Every image is procedural: no photograph or patient data is used. Training on it exercises every screen, but the scores and heatmaps are not medically meaningful.
+1. Click **Start analysis** on Dashboard or select **Retinal Analysis** in the sidebar.
+2. Under **Open a local photograph**, browse to the project folder, open `data/images` and select `P008_left.jpg`. If this folder is missing, generate demo data in step 2.
+3. Click **Analyze**. Review the selected labels and four scores. The bundled model selects **Cataract** and **Glaucoma** for this synthetic example. A new training run may give different scores.
+4. To try another image, click **Reset** and choose another JPEG or PNG. Only use permitted, de-identified images.
 
-```sh
-uv run python samples/make_demo_data.py
-uv run python train.py --dataset "Synthetic demo (software test only)" --epochs 80
-```
+**Use test pattern** checks the preview without a model. The pattern deliberately leaves **Analyze** disabled. Upload an image to enable it.
 
-The generator refuses to overwrite existing data unless `--force` is passed. Replace it with real, permitted, de-identified data before drawing any conclusions.
+## 4. Explore explanations and results
 
-## Optional training
+1. After analyzing an image, click **Explain scores**. In **Explainable AI**, choose **Cataract** or another target class. Compare the model input with the Grad-CAM heatmap. Warmer areas influenced the score. A flat map may have no usable signal.
+2. Select **Model Evaluation**. Check the test image count and exact-match accuracy. An image counts as correct only when all four decisions match. Choose a class to inspect its confusion matrix.
+3. Return to **Retinal Analysis** and click **Reset** to clear the current photograph and scores. When finished, press **Ctrl+C** in the terminal. Use the later-launch command in step 1 next time.
+
+The synthetic demo tests software behavior. Its images, scores and heatmaps cannot establish medical performance. Each class uses a 50% threshold. A selected disease suppresses Normal. If no class qualifies, the result is Inconclusive. Scores are uncalibrated and can sum to more than 100%.
+
+## Use a local dataset
+
+Back up any existing data first. Move the synthetic dataset, including `data/DEMO_DATA.txt`, out of the project before switching to local images. The marker tells the app which defaults to show.
 
 Use only permitted, de-identified photographs with verified image-level labels. Copy data/labels.example.csv to data/labels.csv and replace the illustrative rows. Paths are relative to data/. For example, images/left.jpg means data/images/left.jpg.
 
@@ -59,11 +68,19 @@ images/right.png,P001,0,0,0,1
 
 Keep the same pseudonym for both eyes. Verify each eye separately. Never copy patient-level diagnoses to both eyes by default. Enter 0 or 1 for every field. Use Normal only for a verified normal image. Exclude uncertain, all-zero or out-of-scope cases. Check for re-encoded duplicates manually. The script rejects repeated decoded pixels.
 
-Run `uv run python train.py` separately. The first training run downloads the ImageNet backbone through torchvision. For offline training, pre-cache it on a connected machine with the same versions using `uv run python -c "from torchvision.models import MobileNet_V2_Weights as W; W.DEFAULT.get_state_dict(progress=True, check_hash=True)"`. Copy the torch hub checkpoints folder to the same cache location on the training machine. Locate the hub with `uv run python -c "import torch; print(torch.hub.get_dir())"`. The app never requests these weights.
+Open **Train Model**, check the preview, and click **Start training**. For command-line use, run `uv run python train.py` instead. Run only one training job at a time. The first training run downloads the ImageNet backbone through torchvision. For offline training, pre-cache it on a connected machine with the same versions using `uv run python -c "from torchvision.models import MobileNet_V2_Weights as W; W.DEFAULT.get_state_dict(progress=True, check_hash=True)"`. Copy the torch hub checkpoints folder to the same cache location on the training machine. Locate the hub with `uv run python -c "import torch; print(torch.hub.get_dir())"`. Inference uses the saved checkpoint.
 
-The default is four epochs. To name the dataset and adjust duration, use `uv run python train.py --dataset "Course subset" --epochs 6`. A seeded split aims for 70/15/15 by patient. Image counts can differ. Seven distinct patients are the minimum for this script, and training needs both positive and negative examples for every label. Small samples cannot establish reliability. Review printed counts and test support.
+Local training defaults to four epochs. To name the dataset and adjust duration, use `uv run python train.py --dataset "Course subset" --epochs 6`. A seeded split aims for 70/15/15 by patient. Image counts can differ. Seven distinct patients are the minimum for this script, and training needs both positive and negative examples for every label. Small samples cannot establish reliability. Review printed counts and test support.
 
 Only training images get random flips. The backbone stays frozen while the head learns with BCEWithLogitsLoss. The lowest validation loss selects the checkpoint. One held-out test pass produces the report. A successful run replaces both output files, so back up earlier runs first.
+
+## Use an existing model
+
+Copy a trusted checkpoint from this project to `models/retina.pt` and the same run's report to `reports/metrics.json`. Refresh Dashboard. The app checks the run ID and checkpoint hash. Analysis works without the training dataset. Evaluation requires a matching report.
+
+## Project scope
+
+This student project takes inspiration from *Beyond One Dataset: Evaluating Explainable AI for Multi-Disease Retinal Diagnosis*. It uses one MobileNetV2 and standard Grad-CAM. The XDR-Net ensemble, Grad-CAM++, Patch-MIL, external validation and expert review are outside its scope. No paper results are claimed.
 
 ## Tests and troubleshooting
 
