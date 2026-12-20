@@ -4,6 +4,15 @@ Explore a retinal image, inspect four model scores, and compare a Grad-CAM heatm
 
 **For the fastest demo**, use the demo ZIP. It includes synthetic images, a trained demo model and its matching report. A fresh Git checkout contains the code and the data generator. Both use the same setup command.
 
+## Run the notebook or open the report
+
+1. Open [Retinal_Intelligence.ipynb](Retinal_Intelligence.ipynb) in Jupyter or [open it in Colab](https://colab.research.google.com/github/fireboykm00/streamlit-ai/blob/main/Retinal_Intelligence.ipynb). If Colab cannot access the repository, upload the notebook file directly.
+2. Choose **Run All** in Jupyter or **Runtime → Run all** in Colab. No Streamlit server is needed. Use the default 80 epochs for the experiment. The notebook uses cached ImageNet weights when available. A new runtime needs internet to fetch the MobileNetV2 weights. You can read the saved outputs without running any code.
+3. Inspect the sample labels, patient split, loss curves, confusion matrices and Grad-CAM. Each run creates its own folder in `retinal_runs/`. Save `model.zip` and `overleaf.zip` before closing a temporary session. The model ZIP contains the Streamlit checkpoint and matching report.
+4. For the completed report, use [overleaf.zip](overleaf.zip) directly. In Overleaf choose **New Project → Upload Project**, select the ZIP and compile `main.tex` with pdfLaTeX. To edit locally, open [overleaf/main.tex](overleaf/main.tex) alongside its figures.
+
+The saved notebook run matched all four labels on **16 of 18 synthetic test images**. It caches the frozen backbone outputs for the original and mirrored views. The app trains directly from images, so scores can vary between runs.
+
 ## 1. Install and open the app
 
 1. Extract the ZIP or copy the project to your computer. Keep the hidden `.streamlit` folder.

@@ -1,0 +1,67 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=22mm,headheight=15pt]{geometry}
+\usepackage{graphicx,booktabs,xcolor,fancyhdr}
+\definecolor{ink}{HTML}{15343B}
+\definecolor{sea}{HTML}{006E67}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{sea}Retinal Intelligence}
+\fancyhead[R]{\small\sffamily Synthetic image study}
+\fancyfoot[L]{\small\sffamily Academic demonstration only}
+\fancyfoot[R]{\small\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.15}
+\newcommand{\topic}[1]{\par\medskip{\large\sffamily\bfseries\color{sea}#1}\par}
+\newcommand{\panel}[2]{\begin{center}\includegraphics[width=#1\linewidth]{figures/#2.png}\end{center}}
+\begin{document}
+\color{ink}
+{\sffamily\bfseries\huge Multi-label retinal image classification\par}
+{\sffamily\large MobileNetV2 and class-specific activation maps\par}
+\topic{Study question}
+Can a four-output classifier recover the labels used to draw synthetic retinal images when both eyes of each simulated patient stay together? On the held-out set, all four decisions matched for \textbf{16 of 18 images (88.89\%)}. This measures performance on generated patterns only.
+\topic{Image generation}
+A seeded generator draws a circular field, vessels and an optic disc. Class-specific drawing rules alter blur, contrast and local features. Each of 60 simulated patients contributes two views. The examples below each have one label. Other images combine two disease labels.
+\panel{1}{examples}
+\topic{Patient-level split}
+We assigned 42 patients to training, nine to validation and nine to testing. The resulting sets contain 84, 18 and 18 images respectively. No patient appears in more than one set. Each bar counts positive images, so the sum across labels can exceed the number of images.
+\panel{.87}{distribution}
+\newpage
+{\sffamily\bfseries\huge Training and evaluation\par}
+\topic{What the model learned}
+We resized each RGB image to $224\times224$ pixels and applied ImageNet normalization. A frozen MobileNetV2 backbone [1] produced 1,280 features per image. We cached both original and mirrored training views, sampling one per image each epoch. Validation and test images retained their original orientation.
+
+The four-output head used dropout, binary cross-entropy with logits and Adam with a learning rate of 0.001 and batches of up to 16 images. Over 80 epochs, the lowest validation loss was \textbf{0.1301 at epoch 80}. We restored that head before testing.
+\panel{.81}{loss}
+\topic{Held-out results}
+Each score at or above 0.50 selects its label. A positive disease decision suppresses Normal. If no label qualifies, the output is inconclusive. 2 of 18 images differed from the reference on at least one decision.
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Class & Precision & Recall & F1 & Support \\
+\midrule
+Cataract & 100.0\% & 100.0\% & 100.0\% & 6 \\
+Diabetic Retinopathy & 100.0\% & 87.5\% & 93.3\% & 8 \\
+Glaucoma & 100.0\% & 75.0\% & 85.7\% & 4 \\
+Normal & 100.0\% & 100.0\% & 100.0\% & 4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Support counts positive test images. Precision measures the share of selected cases that were positive. Recall measures the share of positive cases selected. F1 is their harmonic mean. A dash indicates an undefined ratio.
+\newpage
+{\sffamily\bfseries\huge Errors and explanations\par}
+\topic{Where decisions differ}
+Rows show reference labels and columns show predictions. The upper-right cells count false positives (0 across all classes). The lower-left cells count missed positives (2 across all classes). Each matrix covers the same 18 test images.
+\panel{1}{matrices}
+\topic{A two-label example}
+The generator assigned Cataract and Glaucoma to \texttt{P008\_left.jpg}. The model selected \textbf{Cataract, Glaucoma}. Its Glaucoma score was 51.6\%. This example illustrates the interface and does not add another test observation.
+\panel{.88}{explanation}
+Grad-CAM [2] weights the final feature maps by the average gradient of the target logit. We retain positive contributions and scale them within this image. Brighter regions indicate higher relative activation for Glaucoma. The overlay cannot establish anatomical boundaries.
+\topic{Limits}
+All images share the same drawing process. The classifier can exploit artificial cues that may be absent from photographs. With only nine test patients, one image changes exact match by 5.6 percentage points. These scores are uncalibrated and cannot establish clinical performance.
+\topic{References}
+{\small
+[1] M. Sandler et al. MobileNetV2: Inverted Residuals and Linear Bottlenecks. CVPR, 2018.\par
+[2] R. R. Selvaraju et al. Grad-CAM: Visual Explanations from Deep Networks via Gradient-Based Localization. ICCV, 2017.\par}
+\end{document}

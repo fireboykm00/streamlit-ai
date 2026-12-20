@@ -11,3 +11,6 @@ __pycache__/
 streamlit.log
 
 dist/
+
+retinal_runs/
+.ipynb_checkpoints/
